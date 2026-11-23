@@ -22,6 +22,8 @@
    - 1-Stage 모델(`YOLOv8m-seg`)을 사용하여 치아의 바운딩 박스와 픽셀 윤곽(Mask)을 추출하며, 무치악(Edentulous) Hard Negative 학습을 통해 보철물·치조능 오탐을 억제합니다.
 3. [치식 번호 매칭 알고리즘 (2-Stage Heuristic & DP Sequence Matcher)]:
    - 구강 내 해부학적 악궁 기하 구조(Arch Geometry)와 YOLO 예측 라벨 Prior 보너스(`-4.0`)가 결합된 동적 계획법(DP) 시퀀스 정렬을 통해 도미노 치식 밀림을 방어하고 각 치아에 `FDI 치식 번호(11~48)` 및 불확실(`uncertain`) 플래그를 부여합니다.
+4. [HiTL 초벌 추론 시드 및 골든 JSON 재학습 익스포터 (`src/dentex_seg/hitl_seed.py`)]:
+   - `Dental_Core` 표준 스키마(`PanoramaHiTLDocument`)로 치아 폴리곤·바운딩 박스·FDI 번호·신뢰도 초벌 추론 JSON을 생성하고, 개별 치아 ROI Crop 추출(`extract_tooth_crops`) 및 `Dental_015` 교정 완료 골든 JSON의 `YOLOv8-seg` 재학습 데이터셋 변환(`export_hitl_golden_to_yolo_seg`)을 지원합니다.
 
 ### 2. 모델 가중치 (Model Weights on Hugging Face)
 - [Hugging Face Repository (`chemahc94/Dental-AI-Models`)](https://huggingface.co/chemahc94/Dental-AI-Models) (`Dental_008_weights_best.pt`, `Dental_008/yolov8m_best.pt`)

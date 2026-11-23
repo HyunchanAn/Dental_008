@@ -74,3 +74,8 @@
 2026-10-25
 - 전 시리즈 개발일지(`development_log.txt`) 단일 표준 양식 통일 완료.
 - 웹 수집 무치악 Hard Negative 이미지(`edentulous_images/*.jpg`, `*.gif` 총 76개 파일)를 로컬 디스크에 보존하면서 원격 공개 Git 추적에서 전면 제외(`git rm --cached` 및 `.gitignore` 등록) 완료.
+
+2026-11-23
+- 이슈 #4 해결 (`[P0] 공개 데이터셋 기반 치아 세그멘테이션·FDI 번호 초벌 추론 구축 (HiTL 시드)`):
+  - `src/dentex_seg/hitl_seed.py` 신설: `Dental_Core` 표준 스키마(`PanoramaHiTLDocument`) 연동 초벌 추론기(`predict_panorama_hitl_seed`), 하류 수복·우식 판독용 치아 단위 ROI Crop 추출기(`extract_tooth_crops`), `Dental_015` 오답 교정 완료 골든 JSON의 `YOLOv8-seg` 재학습 라벨 익스포터(`export_hitl_golden_to_yolo_seg`) 및 CLI 구현 완료.
+  - `tests/test_hitl_seed.py` 신설 및 `.github/workflows/ci.yml` 테스트 실행 경로 연동 완료.
