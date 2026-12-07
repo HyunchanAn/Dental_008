@@ -79,3 +79,8 @@
 - 이슈 #4 해결 (`[P0] 공개 데이터셋 기반 치아 세그멘테이션·FDI 번호 초벌 추론 구축 (HiTL 시드)`):
   - `src/dentex_seg/hitl_seed.py` 신설: `Dental_Core` 표준 스키마(`PanoramaHiTLDocument`) 연동 초벌 추론기(`predict_panorama_hitl_seed`), 하류 수복·우식 판독용 치아 단위 ROI Crop 추출기(`extract_tooth_crops`), `Dental_015` 오답 교정 완료 골든 JSON의 `YOLOv8-seg` 재학습 라벨 익스포터(`export_hitl_golden_to_yolo_seg`) 및 CLI 구현 완료.
   - `tests/test_hitl_seed.py` 신설 및 `.github/workflows/ci.yml` 테스트 실행 경로 연동 완료.
+
+2026-12-08
+- [메인 워크스테이션] 이슈 #5 (`소아·혼합치열기 파노라마 유치/치배 지원`) 선행 데이터 정제 및 반자동 라벨링 도구 구축 완료:
+  - Figshare `Dental_dataset.zip` 내 소아 파노라마 후보 293장 중 SHA-256 중복 100장을 제거하여 고유 193장 선별 및 매니페스트(`Dental_000/reports_archive/dental_008_pediatric_figshare_manifest.csv`) 보존.
+  - `scripts/sam_pediatric_labeler.py` (3클래스 `permanent_erupted` / `deciduous` / `tooth_germ` `SAM` 점 클릭 반자동 라벨러 및 YOLO-seg 익스포터) 구축 완료 및 초기 Seed 20장 기존 모델 초벌 추론(`D:\Dental_Work\Dental_008_pediatric\seed20_prelabels`) 생성 완료 (원장님 Seed 20장 검수 후 즉시 `RTX 5080` 파인튜닝 착수 대기).
