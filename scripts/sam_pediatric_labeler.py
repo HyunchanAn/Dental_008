@@ -105,11 +105,27 @@ def run_prelabel(images_dir: Path, out_dir: Path, weights_path: Path, limit: int
     print(f"Pre-labeled {len(summary)} pediatric seed images -> {out_dir}")
 
 
+def retag_polygon_at_point(annotations: list[dict], x: float, y: float, new_class_id: int) -> bool:
+    """Retag the topmost polygon containing (x, y) to new_class_id. Returns True if updated."""
+    for i in range(len(annotations) - 1, -1, -1):
+        poly = annotations[i].get("polygon", [])
+        if len(poly) < 3:
+            continue
+        pts = np.array(poly, dtype=np.int32)
+        if cv2.pointPolygonTest(pts, (float(x), float(y)), False) >= 0:
+            annotations[i]["class_id"] = int(new_class_id)
+            annotations[i]["class_name"] = CLASS_NAMES[int(new_class_id)]
+            annotations[i]["source"] = "clinician_retagged"
+            return True
+    return False
+
+
 def run_interactive_annotate(images_dir: Path, out_dir: Path, sam_weights: Path):
     """
     OpenCV point-click SAM annotator:
       - Keys '0', '1', '2': switch active class (0=permanent_erupted, 1=deciduous, 2=tooth_germ)
       - Left click: add SAM positive point and extract polygon for active class
+      - Shift + Left click or Middle click: retag existing polygon under cursor to active class
       - Right click: remove nearest polygon containing click point
       - Key 's': save JSON + YOLO-seg .txt and move to next image
       - Key 'q' or ESC: quit
@@ -137,16 +153,26 @@ def run_interactive_annotate(images_dir: Path, out_dir: Path, sam_weights: Path)
 
         def render():
             vis = img.copy()
+            c_perm = sum(1 for a in anns if a["class_id"] == 0)
+            c_decid = sum(1 for a in anns if a["class_id"] == 1)
+            c_germ = sum(1 for a in anns if a["class_id"] == 2)
             for a in anns:
                 pts = np.array(a["polygon"], dtype=np.int32)
                 color = CLASS_COLORS_BGR.get(a["class_id"], (200, 200, 200))
                 cv2.polylines(vis, [pts], True, color, 2)
-            banner = f"{data['image']} | Active Class [{active_cls}: {CLASS_NAMES[active_cls]}] | 0/1/2:cls | LClick:SAM | RClick:Del | s:Save&Next | q:Quit"
-            cv2.putText(vis, banner, (12, 28), cv2.FONT_HERSHEY_SIMPLEX, 0.65, (255, 255, 255), 2)
+            banner = (
+                f"{data['image']} | Cls[{active_cls}:{CLASS_NAMES[active_cls]}] "
+                f"(P:{c_perm} D:{c_decid} G:{c_germ}) | 0/1/2:Cls | LClick:SAM | Shift+L/MClick:Retag | RClick:Del | s:Save"
+            )
+            cv2.putText(vis, banner, (12, 28), cv2.FONT_HERSHEY_SIMPLEX, 0.58, (255, 255, 255), 2)
             return vis
 
         def on_mouse(event, x, y, flags, param):
-            if event == cv2.EVENT_LBUTTONDOWN:
+            if event == cv2.EVENT_MBUTTONDOWN or (
+                event == cv2.EVENT_LBUTTONDOWN and (flags & cv2.EVENT_FLAG_SHIFTKEY)
+            ):
+                retag_polygon_at_point(anns, x, y, active_cls)
+            elif event == cv2.EVENT_LBUTTONDOWN:
                 res = sam_model.predict(img, points=[[x, y]], labels=[1], verbose=False)[0]
                 if res.masks is not None and res.masks.xy is not None and len(res.masks.xy) > 0:
                     poly = res.masks.xy[0]
