@@ -84,3 +84,12 @@
 - [메인 워크스테이션] 이슈 #5 (`소아·혼합치열기 파노라마 유치/치배 지원`) 선행 데이터 정제 및 반자동 라벨링 도구 구축 완료:
   - Figshare `Dental_dataset.zip` 내 소아 파노라마 후보 293장 중 SHA-256 중복 100장을 제거하여 고유 193장 선별 및 매니페스트(`Dental_000/reports_archive/dental_008_pediatric_figshare_manifest.csv`) 보존.
   - `scripts/sam_pediatric_labeler.py` (3클래스 `permanent_erupted` / `deciduous` / `tooth_germ` `SAM` 점 클릭 반자동 라벨러 및 YOLO-seg 익스포터) 구축 완료 및 초기 Seed 20장 기존 모델 초벌 추론(`D:\Dental_Work\Dental_008_pediatric\seed20_prelabels`) 생성 완료 (원장님 Seed 20장 검수 후 즉시 `RTX 5080` 파인튜닝 착수 대기).
+
+2026-12-29
+- [메인 워크스테이션] 이슈 #5 (`소아·혼합치열기 유치/치배 지원`) 1차 3클래스 `YOLOv8m-seg` 파인튜닝 완주 및 배포 준비 완료:
+  - 총괄(안현찬) 검수 완료 Seed 20장(`829개` 인스턴스: `permanent_erupted=161`, `deciduous=278`, `tooth_germ=390`) 스냅샷 백업(`D:\Dental_Work\Dental_008_pediatric\seed20_verified_snapshot_261229`) 후 무누수 분할(`Train: DENTEX 507 + 무치악 60 + 소아 16x5=80`, `Val DENTEX 127`, `Val Pediatric 4`, `Edentulous Holdout 15`, `SHA-256` 교집합 0건, `Dental_000/reports_archive/dental_008_pediatric_seed20_split_manifest.csv`).
+  - `RTX 5080` 60 Epoch 파인튜닝 실측 결과(`SHA-256: 6a9b7e9c2df12e41d23353e71ddab9103f24f9a43afe55a21202b578bab6fb04`, `Dental_000/reports_archive/dental_008_3cls_pediatric_v1_metrics.json`):
+    - 미학습 소아 홀드아웃(`4장`, `159개`): Box `P 84.38% / R 90.38% / mAP@0.5 93.08%`, Mask `P 85.74% / R 89.13% / mAP@0.5 92.58%` (클래스별 Box `mAP@0.5`: `permanent_erupted 91.59%`, `deciduous 95.06%`, `tooth_germ 92.60%`).
+    - 성인 `DENTEX Val 127장` 회귀 검증: Box `mAP@0.5 98.98%` (`-0.17%p`), Mask `mAP@0.5 98.13%` (`-0.42%p`).
+    - 독립 무치악 홀드아웃(`15장`, `conf=0.25`): 총 FP `2건` (`0.1333 FP/img`, 무오탐률 `93.33%`, `14/15` 완전 억제).
+  - 기존 1클래스 프로덕션(`88db875a...`)을 보호하기 위해 별도 파일명(`Dental_008_3cls_pediatric_v1_best.pt`)으로 Hugging Face `chemahc94/Dental-AI-Models` 업로드 완료(`https://huggingface.co/chemahc94/Dental-AI-Models/blob/main/Dental_008_3cls_pediatric_v1_best.pt`) 및 Active Learning 2차용 소아 30장(`ped_0021..0050`) 3클래스 자동 초벌 추론(`D:\Dental_Work\Dental_008_pediatric\round2_prelabels_30`, `P=298, D=470, G=560`) 생성 완료.
