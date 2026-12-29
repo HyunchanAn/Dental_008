@@ -8,6 +8,10 @@ import numpy as np
 import torch
 
 from dental_core import (
+    DECIDUOUS_FDI,
+    DECIDUOUS_TO_PERMANENT_FDI,
+    DENTITION_CLASS_NAMES,
+    DENTITION_CLASS_TO_ID,
     PERMANENT_FDI,
     SUPERNUMERARY_FDI,
     PanoramaHiTLDocument,
@@ -15,7 +19,7 @@ from dental_core import (
     ToothAnnotation,
     load_panorama_normalized,
 )
-from numbering.arch_sequence_matcher import assign_fdi_labels
+from numbering.arch_sequence_matcher import assign_dual_row_fdi_labels, assign_fdi_labels
 from numbering.fdi_corrector import correct_fdi_numbers
 
 FDI_32_SORTED: List[int] = sorted(PERMANENT_FDI)
@@ -63,12 +67,15 @@ def build_seed_document_from_detections(
     scores: np.ndarray,
     masks_bool: Optional[np.ndarray] = None,
     raw_yolo_fdi: Optional[np.ndarray] = None,
+    class_ids: Optional[np.ndarray] = None,
     conf_threshold: float = 0.20,
     source_model: str = "Dental_008-YOLOv8m-seg",
 ) -> PanoramaHiTLDocument:
     """
     Convert raw tooth segmentation detections into a Dental_Core PanoramaHiTLDocument
-    with 2-stage DP FDI assignment, uncertainty flags, and supernumerary (#19/#29/#39/#49) separation.
+    with 2-stage DP FDI assignment, uncertainty flags, supernumerary (#19/#29/#39/#49)
+    separation, and optional 3-class pediatric dual-row FDI mapping (0=permanent_erupted,
+    1=deciduous, 2=tooth_germ).
     """
     w, h = image_meta.width, image_meta.height
     if len(boxes_xyxy) == 0:
@@ -81,17 +88,25 @@ def build_seed_document_from_detections(
 
     boxes_t = torch.as_tensor(boxes_xyxy, dtype=torch.float32)
     scores_t = torch.as_tensor(scores, dtype=torch.float32)
-
-    if raw_yolo_fdi is not None and len(raw_yolo_fdi) == len(boxes_xyxy):
-        seed_fdi_t = torch.as_tensor(raw_yolo_fdi, dtype=torch.int64)
-    else:
-        seed_fdi_t = assign_fdi_labels(boxes_t, scores_t, w, h)
-
-    corrected_fdi, unc_flags = correct_fdi_numbers(boxes_t, seed_fdi_t, return_uncertainty=True)
-    labels_np = corrected_fdi.cpu().numpy().astype(int) if hasattr(corrected_fdi, "cpu") else np.asarray(corrected_fdi, dtype=int)
-    unc_np = unc_flags.cpu().numpy().astype(bool) if hasattr(unc_flags, "cpu") else np.asarray(unc_flags, dtype=bool)
     boxes_np = np.asarray(boxes_xyxy, dtype=np.float32)
     scores_np = np.asarray(scores, dtype=np.float32)
+
+    use_3cls = class_ids is not None and len(class_ids) == len(boxes_xyxy)
+    cls_np = np.asarray(class_ids, dtype=int) if use_3cls else np.zeros(len(boxes_xyxy), dtype=int)
+
+    if use_3cls:
+        assigned_fdi_t, dual_unc_t = assign_dual_row_fdi_labels(boxes_t, scores_t, cls_np, w, h)
+        labels_np = assigned_fdi_t.cpu().numpy().astype(int)
+        unc_np = dual_unc_t.cpu().numpy().astype(bool)
+    else:
+        if raw_yolo_fdi is not None and len(raw_yolo_fdi) == len(boxes_xyxy):
+            seed_fdi_t = torch.as_tensor(raw_yolo_fdi, dtype=torch.int64)
+        else:
+            seed_fdi_t = assign_fdi_labels(boxes_t, scores_t, w, h)
+
+        corrected_fdi, unc_flags = correct_fdi_numbers(boxes_t, seed_fdi_t, return_uncertainty=True)
+        labels_np = corrected_fdi.cpu().numpy().astype(int) if hasattr(corrected_fdi, "cpu") else np.asarray(corrected_fdi, dtype=int)
+        unc_np = unc_flags.cpu().numpy().astype(bool) if hasattr(unc_flags, "cpu") else np.asarray(unc_flags, dtype=bool)
 
     is_super = np.zeros(len(boxes_np), dtype=bool)
     centers_y = 0.5 * (boxes_np[:, 1] + boxes_np[:, 3])
@@ -131,6 +146,11 @@ def build_seed_document_from_detections(
             poly = mask_to_polygon_px(masks_bool[i], bbox_list)
         else:
             poly = []
+        cls_id = int(cls_np[i]) if 0 <= int(cls_np[i]) < len(DENTITION_CLASS_NAMES) else 0
+        cls_name = DENTITION_CLASS_NAMES[cls_id]
+        if fdi_val in DECIDUOUS_FDI and cls_id == 0:
+            cls_name = "deciduous"
+            cls_id = DENTITION_CLASS_TO_ID[cls_name]
         teeth.append(
             ToothAnnotation(
                 fdi=fdi_val,
@@ -139,12 +159,18 @@ def build_seed_document_from_detections(
                 confidence=round(float(scores_np[i]), 4),
                 uncertain=bool(unc_np[i]),
                 is_supernumerary=bool(is_super[i] or fdi_val in SUPERNUMERARY_FDI),
+                tooth_class=cls_name,
+                tooth_class_id=cls_id,
+                is_tooth_germ=bool(cls_name == "tooth_germ"),
             )
         )
 
     detected_perm = {t.fdi for t in teeth if t.fdi in PERMANENT_FDI}
-    # Exclude third molars (18, 28, 38, 48) from automatic missing seed list unless interior teeth are absent
-    missing_seed = sorted(f for f in PERMANENT_FDI if f not in detected_perm and (f % 10) != 8)
+    decid_successors = {DECIDUOUS_TO_PERMANENT_FDI[t.fdi] for t in teeth if t.fdi in DECIDUOUS_TO_PERMANENT_FDI}
+    germ_fdis = {t.fdi for t in teeth if t.is_tooth_germ and t.fdi in PERMANENT_FDI}
+    covered_perm = detected_perm | decid_successors | germ_fdis
+    # Exclude third molars (18, 28, 38, 48) and teeth covered by deciduous/germ precursors
+    missing_seed = sorted(f for f in PERMANENT_FDI if f not in covered_perm and (f % 10) != 8)
 
     return PanoramaHiTLDocument(
         image_meta=image_meta,
@@ -201,6 +227,10 @@ def predict_panorama_hitl_seed(
 
     boxes_np = res.boxes.xyxy.cpu().numpy().astype(np.float32)
     scores_np = res.boxes.conf.cpu().numpy().astype(np.float32)
+    class_ids_np: Optional[np.ndarray] = None
+    names_map = getattr(yolo, "names", {}) or {}
+    if len(names_map) == 3 and hasattr(res.boxes, "cls") and res.boxes.cls is not None:
+        class_ids_np = res.boxes.cls.cpu().numpy().astype(int)
     masks_bool: Optional[np.ndarray] = None
     if res.masks is not None:
         resized = torch.nn.functional.interpolate(
@@ -216,6 +246,7 @@ def predict_panorama_hitl_seed(
         boxes_xyxy=boxes_np,
         scores=scores_np,
         masks_bool=masks_bool,
+        class_ids=class_ids_np,
         conf_threshold=conf_threshold,
         source_model=f"Dental_008-{resolved.name}",
     )
@@ -279,6 +310,13 @@ def hitl_doc_to_yolo_lines(
     for tooth in doc.teeth:
         if class_mode == "single_tooth":
             cls_id = 0
+        elif class_mode == "pediatric_3cls":
+            if tooth.is_tooth_germ or tooth.tooth_class == "tooth_germ":
+                cls_id = 2
+            elif tooth.fdi in DECIDUOUS_FDI or tooth.tooth_class == "deciduous":
+                cls_id = 1
+            else:
+                cls_id = 0
         elif class_mode == "fdi_32":
             if tooth.fdi not in FDI_TO_YOLO_CLS32:
                 continue
@@ -330,6 +368,8 @@ def export_hitl_golden_to_yolo_seg(
 
     if class_mode == "single_tooth":
         names_yaml = "  0: tooth\n"
+    elif class_mode == "pediatric_3cls":
+        names_yaml = "  0: permanent_erupted\n  1: deciduous\n  2: tooth_germ\n"
     else:
         names_yaml = "".join(f"  {idx}: FDI_{fdi}\n" for idx, fdi in enumerate(FDI_32_SORTED))
 
@@ -362,7 +402,7 @@ def main() -> None:
     p_exp = sub.add_parser("export-yolo", help="Export verified HiTL Golden JSONs to YOLOv8-seg format")
     p_exp.add_argument("--golden-dir", required=True, help="Directory containing *.json Golden HiTL files")
     p_exp.add_argument("--out-dir", required=True, help="Output YOLO dataset directory")
-    p_exp.add_argument("--class-mode", choices=["single_tooth", "fdi_32"], default="single_tooth")
+    p_exp.add_argument("--class-mode", choices=["single_tooth", "pediatric_3cls", "fdi_32"], default="single_tooth")
 
     args = parser.parse_args()
     if args.cmd == "infer":
